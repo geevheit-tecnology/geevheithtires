@@ -1087,6 +1087,7 @@ func NewRouter(a *App) http.Handler {
 			r.With(a.rate).Post("/support/tickets", a.createSupportTicket)
 			r.With(a.rate).Post("/support/tickets/{id}/messages", a.replySupportTicket)
 			r.Get("/account", a.accountStatus)
+			r.With(a.rate).Get("/account/export", a.exportAccount)
 			r.With(a.rate).Post("/account/close", a.closeAccount)
 			r.Get("/dashboard", a.dashboard)
 			r.Get("/company", a.companyProfile)

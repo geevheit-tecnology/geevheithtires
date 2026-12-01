@@ -156,6 +156,8 @@ export function TireViewer360AR({
   const activePhoto = localPhoto !== undefined ? localPhoto : photoData;
   // Always default to interactive 360° / RV mode ("3d") so the tire photo rotates in 360° & AR
   const [viewMode, setViewMode] = useState<"3d" | "photo">("3d");
+  const [sceneError, setSceneError] = useState("");
+  const renderScene = viewMode === "3d" || arMode || !activePhoto;
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoMessage, setPhotoMessage] = useState("");
   const [photoError, setPhotoError] = useState(false);
@@ -184,22 +186,30 @@ export function TireViewer360AR({
   }, [zoom]);
 
   useEffect(() => {
-    if (viewMode === "photo" && !arMode) return;
+    if (!renderScene) return;
     const container = stageRef.current;
     if (!container) return;
+    setSceneError("");
 
     const width = container.clientWidth || 360;
     const height = container.clientHeight || 280;
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 100);
-    camera.position.set(0, 0.15, 4.1);
+    const fitCamera = (aspect: number) => {
+      camera.aspect = aspect;
+      camera.position.set(0, 0.15, 4.1 / Math.min(1, aspect));
+      camera.updateProjectionMatrix();
+    };
+    fitCamera(width / height);
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      alpha: true,
-      powerPreference: "high-performance",
-    });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    } catch {
+      setSceneError("3D indisponível neste dispositivo. A visualização da foto continua disponível.");
+      return;
+    }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -228,7 +238,7 @@ export function TireViewer360AR({
 
     // 1. Procedural 3D Tire Group (ONLY visible when the tire has NO photo)
     const proceduralGroup = new THREE.Group();
-    proceduralGroup.visible = !activePhoto;
+    proceduralGroup.visible = true;
     tireGroup.add(proceduralGroup);
 
     const procSideTex = createProceduralSidewallTexture(code, brand, model, size, treadMm);
@@ -336,7 +346,7 @@ export function TireViewer360AR({
 
       const rawW = img.naturalWidth || img.width || 1;
       const rawH = img.naturalHeight || img.height || 1;
-      const aspect = Math.max(0.65, Math.min(1.55, rawW / rawH));
+      const aspect = rawW / rawH;
       const maxSpan = 2.25;
       const planeW = aspect >= 1 ? maxSpan : maxSpan * aspect;
       const planeH = aspect >= 1 ? maxSpan / aspect : maxSpan;
@@ -379,7 +389,11 @@ export function TireViewer360AR({
       rotRef.current = { x: 0.06, y: 0.18, vx: 0, vy: 0.007 };
       const img = new Image();
       img.onload = () => applyPhotoModel(img);
-      img.onerror = () => applyPhotoModel(null);
+      img.onerror = () => {
+        if (disposed) return;
+        applyPhotoModel(null);
+        setSceneError("Não foi possível carregar a foto no visualizador.");
+      };
       img.src = activePhoto;
     } else {
       rotRef.current = { x: 0.25, y: 0.45, vx: 0, vy: 0.008 };
@@ -390,8 +404,7 @@ export function TireViewer360AR({
       if (!container) return;
       const w = container.clientWidth || 360;
       const h = container.clientHeight || 280;
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
+      fitCamera(w / h);
       renderer.setSize(w, h);
     };
     window.addEventListener("resize", onResize);
@@ -435,8 +448,10 @@ export function TireViewer360AR({
       hubMat.dispose();
       nutMat.dispose();
       renderer.dispose();
+      renderer.forceContextLoss();
+      renderer.domElement.remove();
     };
-  }, [activePhoto, code, brand, model, size, treadMm, viewMode, arMode]);
+  }, [activePhoto, code, brand, model, size, treadMm, renderScene]);
 
   // Camera AR stream lifecycle
   useEffect(() => {
@@ -461,9 +476,10 @@ export function TireViewer360AR({
         }
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
-          await videoRef.current.play().catch(() => undefined);
+          await videoRef.current.play();
         }
       } catch {
+        stream?.getTracks().forEach((track) => track.stop());
         if (active) {
           setArError(
             "Permita o acesso à câmera para projetar o pneu em Realidade Aumentada.",
@@ -487,12 +503,11 @@ export function TireViewer360AR({
     setPhotoMessage("");
     try {
       const optimized = await optimizeTirePhoto(file);
-      // Show the new photo immediately in interactive 360° / RV mode
-      setLocalPhoto(optimized.photoData);
-      setViewMode("3d");
       if (onSavePhoto) {
         await onSavePhoto(optimized.photoData, optimized.photoThumb);
       }
+      setLocalPhoto(optimized.photoData);
+      setViewMode("3d");
       setPhotoMessage(`Foto em 360° / RV (${optimized.sizeKB} KB) aplicada com sucesso!`);
     } catch (e) {
       setPhotoError(true);
@@ -595,11 +610,17 @@ export function TireViewer360AR({
             />
           </div>
         ) : (
-          <div ref={stageRef} className="tire-360-canvas" aria-label={`Visualizador 360 graus do pneu ${code}`} />
+          <>
+            {sceneError && activePhoto && (
+              <img src={activePhoto} alt={`Foto do pneu ${code}`} className="tire-ar-photo-fallback" />
+            )}
+            <div ref={stageRef} className="tire-360-canvas" hidden={!!sceneError && !!activePhoto} aria-label={`Visualizador 360 graus do pneu ${code}`} />
+          </>
         )}
 
         {arError && <div className="tire-ar-error">{arError}</div>}
       </div>
+      {!showingPhoto && sceneError && <p className="error" role="status">{sceneError}</p>}
 
       <div className="tire-360-controls">
         <div className="tire-360-controls-row">

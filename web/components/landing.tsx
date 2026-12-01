@@ -1,4 +1,5 @@
 "use client";
+import { CookieNotice } from "./cookie-notice";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -473,11 +474,15 @@ export default function Home() {
           </Link>
         </section>
       </main>
+      <CookieNotice />
       <footer className="container footer"><Link href="/admin/login">Acesso administrativo</Link>
         <Brand />
         <span>Desenvolvido por 2026@ Geevheit Software Solution</span>
         <Link href="/termos">Termos de Uso</Link>
         <Link href="/privacidade">Privacidade</Link>
+        <Link href="/cookies">Cookies</Link>
+        <Link href="/reembolso">Reembolso</Link>
+        <span>[RAZÃO SOCIAL] · CNPJ [CNPJ] · [E-MAIL]</span>
         <Link href="/login">
           Acessar minha conta <ArrowUpRight size={14} />
         </Link>

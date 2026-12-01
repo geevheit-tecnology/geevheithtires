@@ -4,6 +4,7 @@ import { planCatalog, provisionalPrice } from "../lib/plan-catalog";
 import { PlanBenefits, usePlanAccess } from "./plan-access";
 import QRCode from "qrcode";
 import { api } from "./api";
+import { downloadText } from "./download-text";
 
 export type Plan = {
   id: string;
@@ -84,7 +85,22 @@ const states: Record<string, string> = {
   cancelled: "Cancelado",
 };
 
-export default function BillingPanel({ owner }: { owner: boolean }) {
+function downloadReceipt(invoice: Invoice) {
+  const receipt = [
+    invoice.environment === "sandbox" ? "GeevheitTire — Comprovante de teste" : "GeevheitTire — Comprovante de pagamento",
+    `Referência: ${invoice.reference || invoice.id}`,
+    `Plano: ${invoice.plan_id}`,
+    `Valor recebido: ${money(invoice.price_cents)}`,
+    `Data do pagamento: ${date(invoice.paid_at ?? null)}`,
+    "Registro sem valor fiscal.",
+  ];
+  downloadText(`geevheittire-comprovante-${invoice.id}.txt`, receipt.join("\n"), "text/plain;charset=utf-8");
+}
+
+export default function BillingPanel({ owner, openBillingSupport }: {
+  owner: boolean;
+  openBillingSupport: () => void;
+}) {
   const { access, refresh } = usePlanAccess();
   const [data, setData] = useState<Billing | null>(null);
   const [pix, setPix] = useState<PixCharge | null>(null);
@@ -412,6 +428,11 @@ Pix Copia e Cola: ${charge.pix_payload}`;
             <p>A contratação e geração de PIX são exclusivas do proprietário da empresa.</p>
           )}
 
+          {owner && (
+            <button type="button" className="button secondary" onClick={openBillingSupport}>
+              Solicitar cancelamento ou reembolso
+            </button>
+          )}
           <h3>Histórico de mensalidades</h3>
           {data.invoices.length === 0 ? (
             <p>Nenhuma cobrança gerada.</p>
@@ -444,7 +465,14 @@ Pix Copia e Cola: ${charge.pix_payload}`;
                           </small>
                         )}
                         {i.source === "manual" && <small>PIX / Registro manual</small>}
-                        {i.paid_at && <small>Recebido em {date(i.paid_at)}</small>}
+                        {i.status === "paid" && i.paid_at && <>
+                          <small>Recebido em {date(i.paid_at)}</small>
+                          {owner && (
+                            <button type="button" className="table-link" onClick={() => downloadReceipt(i)}>
+                              Baixar comprovante
+                            </button>
+                          )}
+                        </>}
                         {i.checkout_url &&
                         ["pending", "overdue"].includes(i.status) ? (
                           <a

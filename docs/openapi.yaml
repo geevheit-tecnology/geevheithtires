@@ -149,6 +149,32 @@ paths:
       summary: Identidade autenticada
       responses:
         '200': {description: Dados básicos sem hash de senha}
+  /account/export:
+    get:
+      summary: Exportar o perfil do próprio usuário
+      responses:
+        '200':
+          description: Campos cadastrais do perfil autenticado
+          headers:
+            Cache-Control:
+              schema: {type: string, example: "private, no-store"}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [profile]
+                properties:
+                  profile:
+                    type: object
+                    properties:
+                      id: {type: string, format: uuid}
+                      name: {type: string}
+                      email: {type: string, format: email}
+                      role: {type: string}
+                      created_at: {type: string, format: date-time}
+                      email_verified_at: {type: string, format: date-time, nullable: true}
+        '401': {description: Sessão ausente ou inválida}
+        '429': {description: Limite de requisições atingido}
   /dashboard:
     get:
       summary: Indicadores e trial da empresa autenticada

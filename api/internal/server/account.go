@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 )
@@ -21,6 +22,28 @@ func (a *App) accountStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	write(w, 200, map[string]any{"company_name": name, "cnpj": cnpj, "owner": claims(r).Role == "owner", "protected_admin": protected, "open_invoices": pending})
 }
+func (a *App) exportAccount(w http.ResponseWriter, r *http.Request) {
+	t, err := a.tx(r)
+	if err != nil {
+		problem(w, 503, "Banco indisponível.")
+		return
+	}
+	defer t.Rollback(r.Context())
+
+	c := claims(r)
+	var profile json.RawMessage
+	err = t.QueryRow(r.Context(), `select jsonb_build_object(
+		'id', id, 'name', name, 'email', email, 'role', role,
+		'created_at', created_at, 'email_verified_at', email_verified_at
+	) from users where id=$1 and company_id=$2 and deleted_at is null`, c.Subject, c.Company).Scan(&profile)
+	if err != nil {
+		problem(w, 503, "Não foi possível exportar o perfil.")
+		return
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	write(w, 200, map[string]any{"profile": profile})
+}
+
 func (a *App) closeAccount(w http.ResponseWriter, r *http.Request) {
 	var d struct {
 		Password     string `json:"password"`

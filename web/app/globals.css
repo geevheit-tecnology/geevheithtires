@@ -2511,6 +2511,15 @@ td small {
   object-fit: cover;
   z-index: 1;
 }
+.tire-ar-photo-fallback {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  padding: 24px;
+  object-fit: contain;
+}
 .tire-ar-error {
   position: absolute;
   top: 12px;
@@ -3652,3 +3661,16 @@ img, svg, canvas, video {
 .tire-map-photo { width: 28px; height: 24px; object-fit: cover; border-radius: 4px; }
 
 .pix-qr { max-width: 100%; height: auto; }
+
+
+.cookie-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px;
+  margin-block: 24px;
+}
+.cookie-notice p { margin: 0; }
+.cookie-notice a { text-decoration: underline; }

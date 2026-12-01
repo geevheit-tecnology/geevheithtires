@@ -25,7 +25,7 @@ import { Brand } from "./brand";
 import { api } from "./api";
 import BillingPanel from "./billing-panel";
 import TireInventory from "./tire-inventory";
-import SupportCenter from "./support-center";
+import SupportCenter, { type SupportDraft } from "./support-center";
 import AccountCenter from "./account-center";
 import Link from "next/link";
 import TireReports from "./tire-reports";
@@ -92,7 +92,7 @@ export default function Panel() {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [platformAdmin,setPlatformAdmin]=useState(false);
-  const [supportDraft,setSupportDraft]=useState("");
+  const [supportDraft,setSupportDraft]=useState<SupportDraft>();
   const [access,setAccess] = useState<PlanAccess>(lockedAccess);
   async function refreshPlan(){setAccess(await api("entitlements"));}
   const [tab, setTab] = useState("dashboard");
@@ -630,7 +630,7 @@ export default function Panel() {
           )}
           {!modal && error && (
             <div role="alert" className="error">
-              {error}<button className="table-link" onClick={()=>{setSupportDraft(`Erro observado: ${error}\nMódulo: ${tab}\nDescreva os passos para reproduzir:`);setTab("support");setError("")}}>Reportar este erro</button>
+              {error}<button className="table-link" onClick={()=>{setSupportDraft({ subject: "Erro encontrado no painel", category: "error", description: `Erro observado: ${error}\nMódulo: ${tab}\nDescreva os passos para reproduzir:` });setTab("support");setError("")}}>Reportar este erro</button>
             </div>
           )}
           {access.status === "expired" && tab !== "plan" && <div className="error" role="alert">Seu plano venceu. <button className="table-link" onClick={redirectToBilling}>Escolher plano e pagar</button></div>}
@@ -989,7 +989,15 @@ export default function Panel() {
             </>
           )}
           {tab === "drivers" && manage && <DriversPanel/>}
-          {tab === "plan" && <BillingPanel owner={user?.role === "owner"} />}
+          {tab === "plan" && <BillingPanel owner={user?.role === "owner"} openBillingSupport={() => {
+            setSupportDraft({
+              subject: "Cancelamento ou reembolso",
+              description: "Informe a referência da fatura e o que deseja solicitar.",
+              module: "Planos e cobrança",
+              category: "question",
+            });
+            setTab("support");
+          }} />}
         </main>
       </div>
       {modal && (

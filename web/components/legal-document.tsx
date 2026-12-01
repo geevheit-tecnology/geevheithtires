@@ -8,6 +8,8 @@ export default function LegalDocument({ title, children }: { title: string; chil
     <article style={{ display: "grid", gap: 20, marginTop: 24 }}>{children}</article>
     <nav aria-label="Documentos legais" style={{ display: "flex", flexWrap: "wrap", gap: 24, marginTop: 32 }}>
       <Link href="/termos">Termos de Uso</Link><Link href="/privacidade">Política de Privacidade</Link>
+      <Link href="/cookies">Política de Cookies</Link><Link href="/reembolso">Política de Reembolso</Link>
     </nav>
+    <footer style={{ marginTop: 24 }}>[RAZÃO SOCIAL] · CNPJ [CNPJ] · [E-MAIL]</footer>
   </main>;
 }

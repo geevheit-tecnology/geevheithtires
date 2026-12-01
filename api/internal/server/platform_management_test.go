@@ -90,6 +90,7 @@ func TestPlatformSupportAndAccountClosure(t *testing.T) {
 	r.Post("/support/tickets", a.createSupportTicket)
 	r.Get("/support/tickets/{id}", a.supportTicketDetail)
 	r.Get("/account", a.accountStatus)
+	r.Get("/account/export", a.exportAccount)
 	r.Post("/account/close", a.closeAccount)
 	request := func(who int, method, path string, body any, want int) map[string]any {
 		t.Helper()
@@ -134,9 +135,18 @@ func TestPlatformSupportAndAccountClosure(t *testing.T) {
 	}
 	request(1, "POST", "/account/close", map[string]any{"password": "Incorrect-Password", "confirmation": "qa-" + companies[1]}, 401)
 	request(1, "GET", "/account", nil, 200)
+	for _, who := range []int{1, 2} {
+		export := request(who, "GET", "/account/export", nil, 200)
+		profile, ok := export["profile"].(map[string]any)
+		if !ok || len(profile) != 6 || profile["id"] != users[who] || profile["email"] != users[who]+"@qa.invalid" {
+			t.Fatal("export must include only the authenticated user's public profile fields")
+		}
+	}
+
 	request(0, "POST", "/account/close", map[string]any{"password": password, "confirmation": "qa-" + companies[0]}, 403)
 	request(1, "POST", "/account/close", map[string]any{"password": password, "confirmation": "qa-" + companies[1]}, 200)
 	request(1, "GET", "/account", nil, 401)
+	request(1, "GET", "/account/export", nil, 401)
 	request(2, "GET", "/account", nil, 200)
 	var archived bool
 	if e = owner.QueryRow(ctx, "select deleted_at is not null from companies where id=$1", companies[1]).Scan(&archived); e != nil || !archived {

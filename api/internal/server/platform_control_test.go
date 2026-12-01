@@ -137,7 +137,11 @@ func TestAdministrativeControlPersistenceAndIsolation(t *testing.T) {
 	}
 	request(0, "PUT", "/platform/plans/pro", map[string]any{"expected_version": version, "price_cents": 1, "vehicle_limit": 72, "user_limit": 12, "published": true, "reason": "Stale update must be rejected"}, 409)
 	invoice := id()
-	today := time.Now().UTC().Format("2006-01-02")
+	billingLocation, err := time.LoadLocation("America/Sao_Paulo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	today := time.Now().In(billingLocation).Format("2006-01-02")
 	create := map[string]any{"id": invoice, "company_id": companies[2], "plan_id": "pro", "price_cents": 32100, "due_date": today, "checkout_url": "", "reason": "Mensalidade contratada para teste"}
 	request(1, "POST", "/platform/finance", create, 403)
 	request(0, "POST", "/platform/finance", create, 201)
