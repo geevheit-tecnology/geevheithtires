@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, FormEvent } from "react";
+import { useState, useEffect, useRef, FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowRight, ShieldCheck } from "lucide-react";
@@ -19,6 +19,7 @@ export function AuthForm({
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const submitLock = useRef(false);
   const [completingCompany, setCompletingCompany] = useState(false);
   const [trialDays, setTrialDays] = useState(14);
   useEffect(() => {
@@ -56,6 +57,8 @@ export function AuthForm({
           : adminLogin?"Acesso do administrador.":"Bom ter você de volta.";
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (submitLock.current) return;
+    submitLock.current = true;
     setError("");
     setBusy(true);
     const form = new FormData(e.currentTarget);
@@ -152,6 +155,7 @@ export function AuthForm({
         setError(reason);
       }
     } finally {
+      submitLock.current = false;
       setBusy(false);
     }
   }

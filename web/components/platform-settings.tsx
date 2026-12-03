@@ -1,5 +1,5 @@
 "use client";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { LogOut, ShieldCheck } from "lucide-react";
 import { api } from "./api";
 import { PlanBenefits } from "./plan-access";
@@ -18,6 +18,7 @@ export function AdminPlans({
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
+  const lock = useRef(false);
 
   useEffect(() => {
     setGlobalTrialDays(starterTrial);
@@ -25,6 +26,8 @@ export function AdminPlans({
 
   async function saveGlobalTrial(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (lock.current) return;
+    lock.current = true;
     const f = new FormData(e.currentTarget);
     const nextDays = Number(f.get("global_trial_days") || globalTrialDays || 14);
     const customReason = String(f.get("trial_reason") || "").trim();
@@ -49,12 +52,15 @@ export function AdminPlans({
     } catch (err) {
       setError((err as Error).message);
     } finally {
+      lock.current = false;
       setBusy(false);
     }
   }
 
   async function save(e: FormEvent<HTMLFormElement>, p: AdminPlan) {
     e.preventDefault();
+    if (lock.current) return;
+    lock.current = true;
     const f = new FormData(e.currentTarget);
     setBusy(true);
     setError("");
@@ -94,6 +100,7 @@ export function AdminPlans({
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      lock.current = false;
       setBusy(false);
     }
   }
