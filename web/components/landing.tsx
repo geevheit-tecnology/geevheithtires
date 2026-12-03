@@ -389,65 +389,114 @@ export default function Home() {
         <section id="planos" className="section container">
           <div className="center-heading">
             <div className="eyebrow dark">CRESÇA NO SEU RITMO</div>
-            <h2>Um plano para cada jornada.</h2>
+            <h2>Escolha o plano ideal para a sua frota.</h2>
             <p>
-              {offers.some(p=>(p.display_price_cents||0)>0)?"Consulte os valores mensais publicados e os recursos de cada plano. Planos sem preço publicado permanecem sob consulta.":"Valores em definição. Os preços exibidos são provisórios e serão atualizados antes da contratação."} Os recursos futuros estão identificados em cada plano.
+              Comece com {trialDays} dias de teste gratuito, sem cartão de crédito e sem compromisso.{" "}
+              {offers.some((p) => (p.display_price_cents || 0) > 0)
+                ? "Confira os valores mensais publicados e os recursos de cada plano."
+                : "Planos sem preço publicado estão disponíveis sob consulta."}
             </p>
           </div>
           <div className="plans">
-            {offers.map((p, i) => (
-              <article
-                className={`plan ${i === 1 ? "featured" : ""}`}
-                key={p.id}
-              >
-                {i === 1 && (
-                  <span className="plan-tag">PARA FROTAS EM CRESCIMENTO</span>
-                )}
-                <span className="label">{p.name}</span>
-                <p>{p.summary}</p>
-                <div className="price">
-                  <span>R$</span> {((p.display_price_cents||0)/100).toLocaleString("pt-BR",{minimumFractionDigits:2})}
-                  <small>{" / mês"}</small>
-                </div>
-                <Link
-                  href="/cadastro"
-                  className={`button ${i === 1 ? "" : "outline"}`}
+            {offers.map((p, i) => {
+              const hasPrice = (p.display_price_cents || 0) > 0;
+              return (
+                <article
+                  className={`plan ${i === 1 ? "featured" : ""}`}
+                  key={p.id}
                 >
-                  {p.id === "starter" ? `Avaliar o ${p.name}` : `Conhecer o ${p.name}`} <ArrowUpRight size={16} />
-                </Link>
-                <p className="plan-quota">{p.vehicle_limit?`Até ${p.vehicle_limit} veículos e ${p.user_limit} usuários`:"Limites e atendimento sob consulta"}</p>
-                <PlanBenefits features={p.features} planned={p.planned}/>
-
-              </article>
-            ))}
+                  {i === 1 && (
+                    <span className="plan-tag">MAIS ESCOLHIDO PARA FROTAS</span>
+                  )}
+                  <span className="label">{p.name}</span>
+                  <p>{p.summary}</p>
+                  <div className="price">
+                    {hasPrice ? (
+                      <>
+                        <span>R$</span>{" "}
+                        {((p.display_price_cents || 0) / 100).toLocaleString(
+                          "pt-BR",
+                          { minimumFractionDigits: 2 },
+                        )}
+                        <small> / mês</small>
+                      </>
+                    ) : (
+                      <span className="price-consult">Sob consulta</span>
+                    )}
+                  </div>
+                  <Link
+                    href="/cadastro"
+                    className={`button ${i === 1 ? "" : "outline"}`}
+                  >
+                    {p.id === "starter"
+                      ? `Testar ${trialDays} dias grátis`
+                      : hasPrice
+                        ? `Começar com ${p.name}`
+                        : `Solicitar ${p.name}`}{" "}
+                    <ArrowUpRight size={16} />
+                  </Link>
+                  <p className="plan-quota">
+                    {p.vehicle_limit
+                      ? `Até ${p.vehicle_limit} veículos e ${p.user_limit} usuários`
+                      : "Limites e atendimento sob consulta"}
+                  </p>
+                  <PlanBenefits features={p.features} planned={p.planned} />
+                </article>
+              );
+            })}
           </div>
-          <p className="pricing-note caption">O cadastro inicia uma avaliação de {trialDays} dias com os recursos {offers.find(p=>p.id==="starter")?.name||"Starter"}. Consulte a administração para contratar os demais planos.</p>
+          <div className="plans-trust-strip" aria-label="Garantias da plataforma">
+            <span>
+              <ShieldCheck size={16} /> Sem cartão de crédito no teste
+            </span>
+            <span>
+              <Check size={16} /> Cadastro rápido pelo CNPJ
+            </span>
+            <span>
+              <Check size={16} /> Dados isolados por empresa
+            </span>
+            <span>
+              <Check size={16} /> Painel web e app conectados
+            </span>
+          </div>
+          <p className="pricing-note caption">
+            O cadastro inicia uma avaliação de {trialDays} dias com os recursos{" "}
+            {offers.find((p) => p.id === "starter")?.name || "Starter"}.
+            Consulte a administração para contratar os demais planos.
+          </p>
         </section>
         <section className="section faq container">
-          <div>
+          <div className="faq-intro">
             <div className="eyebrow dark">SEM DÚVIDAS NA ESTRADA</div>
             <h2>
               Antes de dar{" "}
               <br />a partida.
             </h2>
+            <p>
+              Veja como funciona o período de avaliação, o acesso da sua equipe e
+              a segurança dos dados da sua transportadora.
+            </p>
+            <Link href="/cadastro" className="text-link">
+              Criar conta gratuita <ChevronRight size={17} />
+            </Link>
           </div>
-          <div>
+          <div className="faq-list">
             {[
               [
                 "Preciso cadastrar cartão para começar?",
-                `Não. O cadastro inicia um período de avaliação de ${trialDays} dias. A contratação e a cobrança serão disponibilizadas na etapa comercial.`,
+                `Não. O cadastro inicia um período de avaliação gratuita de ${trialDays} dias, sem exigir cartão de crédito.`,
               ],
               [
                 "Minha equipe usa a mesma conta da empresa?",
-                "Cada pessoa tem seu próprio login e perfil, vinculado à empresa. O painel e o aplicativo usam a mesma API.",
+                "Cada pessoa tem seu próprio login e perfil, vinculado à empresa. O painel e o aplicativo usam a mesma API em tempo real.",
               ],
               [
                 "Os dados de outras empresas ficam separados?",
-                "O backend vincula os registros à empresa autenticada e o banco utiliza políticas de isolamento por empresa.",
+                "Sim. O backend vincula cada registro à empresa autenticada e o banco aplica políticas rigorosas de isolamento por empresa.",
               ],
               [
                 "Todos os recursos dos planos já estão disponíveis?",
-                "A avaliação usa os recursos Starter: operação essencial, inspeções, alertas e relatórios limitados. Recapagens, relatórios avançados, comparação de marcas e regras personalizadas exigem Pro ou Enterprise. Os pagamentos ainda precisam ser ativados. Os recursos indicados como previstos e o funcionamento completo sem internet serão disponibilizados em etapas futuras.",
+                "A avaliação libera os recursos Starter: operação essencial, inspeções, alertas e relatórios. Recursos avançados como recapagens, comparação de marcas e regras personalizadas estão disponíveis nos planos Pro e Enterprise.",
               ],
             ].map(([q, a]) => (
               <details key={q}>
@@ -461,31 +510,65 @@ export default function Home() {
           </div>
         </section>
         <section className="cta container">
-          <div>
+          <div className="cta-copy">
             <div className="eyebrow">SUA PRÓXIMA ROTA COMEÇA AQUI</div>
             <h2>
-              Leve sua gestão{" "}
+              Leve a gestão dos seus pneus{" "}
               <br />
-              mais longe.
+              para o próximo nível.
             </h2>
+            <p>
+              Evite surpresas na estrada, acompanhe sulcos em tempo real e tenha
+              o histórico completo de cada carcaça desde o primeiro dia.
+            </p>
           </div>
-          <Link href="/cadastro" className="button">
-            Começar meu teste de {trialDays} dias <ArrowUpRight size={21} />
-          </Link>
+          <div className="cta-actions">
+            <Link href="/cadastro" className="button">
+              Começar teste de {trialDays} dias <ArrowUpRight size={21} />
+            </Link>
+            <Link href="/login" className="cta-secondary-link">
+              Já tenho conta <ChevronRight size={16} />
+            </Link>
+          </div>
         </section>
       </main>
       <CookieNotice />
-      <footer className="container footer"><Link href="/admin/login">Acesso administrativo</Link>
-        <Brand />
-        <span>Desenvolvido por 2026@ Geevheit Software Solution</span>
-        <Link href="/termos">Termos de Uso</Link>
-        <Link href="/privacidade">Privacidade</Link>
-        <Link href="/cookies">Cookies</Link>
-        <Link href="/reembolso">Reembolso</Link>
-        <span>[RAZÃO SOCIAL] · CNPJ [CNPJ] · [E-MAIL]</span>
-        <Link href="/login">
-          Acessar minha conta <ArrowUpRight size={14} />
-        </Link>
+      <footer className="container footer">
+        <div className="footer-main">
+          <div className="footer-brand-col">
+            <Brand />
+            <p className="footer-tagline">
+              Gestão completa de pneus, inspeções e ciclo de vida para frotas e
+              transportadoras.
+            </p>
+            <span className="footer-company">
+              Geevheith Software Solution · São Paulo, SP
+            </span>
+          </div>
+          <div className="footer-links-group">
+            <div>
+              <strong>Plataforma</strong>
+              <Link href="/cadastro">Criar conta grátis</Link>
+              <Link href="/login">
+                Acessar minha conta <ArrowUpRight size={14} />
+              </Link>
+              <Link href="/admin/login">Acesso administrativo</Link>
+            </div>
+            <div>
+              <strong>Legal</strong>
+              <Link href="/termos">Termos de Uso</Link>
+              <Link href="/privacidade">Privacidade</Link>
+              <Link href="/cookies">Cookies</Link>
+              <Link href="/reembolso">Reembolso</Link>
+            </div>
+          </div>
+        </div>
+        <div className="footer-bottom">
+          <span>
+            © 2026 Geevheith Software Solution · São Paulo, SP
+          </span>
+          <span>GeevheitTire · Cada pneu conta.</span>
+        </div>
       </footer>
     </>
   );

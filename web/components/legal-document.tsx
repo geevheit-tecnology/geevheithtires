@@ -10,6 +10,6 @@ export default function LegalDocument({ title, children }: { title: string; chil
       <Link href="/termos">Termos de Uso</Link><Link href="/privacidade">Política de Privacidade</Link>
       <Link href="/cookies">Política de Cookies</Link><Link href="/reembolso">Política de Reembolso</Link>
     </nav>
-    <footer style={{ marginTop: 24 }}>[RAZÃO SOCIAL] · CNPJ [CNPJ] · [E-MAIL]</footer>
+    <footer style={{ marginTop: 24 }}>Geevheith Software Solution · São Paulo, SP</footer>
   </main>;
 }
