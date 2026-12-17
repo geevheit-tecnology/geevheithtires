@@ -146,9 +146,11 @@ export default function Panel() {
     };
     window.addEventListener("offline", handleOffline);
     window.addEventListener("online", handleOnline);
+    window.addEventListener("platform-released", handleOnline);
     return () => {
       window.removeEventListener("offline", handleOffline);
       window.removeEventListener("online", handleOnline);
+      window.removeEventListener("platform-released", handleOnline);
     };
   }, []);
   function savePending(items: PendingInspection[]) {

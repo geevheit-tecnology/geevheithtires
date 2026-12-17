@@ -42,9 +42,53 @@ const demo: Tire[] = positions.map((position, i) => ({
   status: i === 4 ? "critico" : i === 7 ? "alerta" : "ok",
 }));
 export default function Home() {
-  const [offers,setOffers]=useState<(typeof planCatalog[number]&{display_price_cents?:number;trial_days?:number})[]>(planCatalog);
-  const [trialDays,setTrialDays]=useState(14);
-  useEffect(()=>{let active=true;const refresh=()=>{if(document.visibilityState!=="visible")return;fetch("/api/backend/plans",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(out=>{if(active&&Array.isArray(out?.plans)){setOffers(out.plans);const t=Number(out.trial_days||out.plans.find((p:{id:string;trial_days?:number})=>p.id==="starter")?.trial_days||14);if(t>=1)setTrialDays(t)}}).catch(()=>{})};refresh();const timer=setInterval(refresh,15000);window.addEventListener("focus",refresh);return()=>{active=false;clearInterval(timer);window.removeEventListener("focus",refresh)}},[]);
+  const [offers, setOffers] = useState<(typeof planCatalog[number] & {
+    display_price_cents?: number;
+  })[] | null>(null);
+  const [trialDays, setTrialDays] = useState<number | null>(null);
+  useEffect(() => {
+    let active = true;
+    let request: AbortController | undefined;
+
+    const refresh = async () => {
+      if (document.visibilityState !== "visible" || request) return;
+      const controller = new AbortController();
+      request = controller;
+      try {
+        const response = await fetch("/api/backend/plans", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error("Catálogo indisponível");
+        const catalog = await response.json();
+        if (!Array.isArray(catalog.plans)) throw new Error("Catálogo inválido");
+        if (active) {
+          setOffers(catalog.plans);
+          setTrialDays(Number.isInteger(catalog.trial_days) && catalog.trial_days > 0
+            ? catalog.trial_days
+            : null);
+        }
+      } catch {
+        if (active) {
+          setOffers(null);
+          setTrialDays(null);
+        }
+      } finally {
+        request = undefined;
+      }
+    };
+
+    void refresh();
+    const timer = window.setInterval(refresh, 15_000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      active = false;
+      request?.abort();
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, []);
+  const trialLabel = trialDays ? `Começar teste de ${trialDays} dias` : "Começar teste gratuito";
   const landingRef = useRef<HTMLElement>(null);
   useEffect(() => {
     const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -167,7 +211,7 @@ export default function Home() {
               </p>
               <div className="hero-buttons">
                 <Link href="/cadastro" className="button">
-                  Começar teste de {trialDays} dias <ArrowUpRight size={19} />
+                  {trialLabel} <ArrowUpRight size={19} />
                 </Link>
                 <a className="text-link" href="#plataforma">
                   Conhecer a plataforma <ChevronRight size={17} />
@@ -391,30 +435,33 @@ export default function Home() {
             <div className="eyebrow dark">CRESÇA NO SEU RITMO</div>
             <h2>Escolha o plano ideal para a sua frota.</h2>
             <p>
-              Comece com {trialDays} dias de teste gratuito, sem cartão de crédito e sem compromisso.{" "}
-              {offers.some((p) => (p.display_price_cents || 0) > 0)
+              {trialDays ? `Teste gratuito de ${trialDays} dias` : "Teste gratuito"}, sem cartão de crédito.{" "}
+              {offers?.some((p) => (p.display_price_cents || 0) > 0)
                 ? "Confira os valores mensais publicados e os recursos de cada plano."
-                : "Planos sem preço publicado estão disponíveis sob consulta."}
+                : offers?.length
+                  ? "Planos sem preço publicado estão disponíveis sob consulta."
+                  : "Consulte a equipe para informações sobre planos e valores."}
             </p>
           </div>
           <div className="plans">
-            {offers.map((p, i) => {
-              const hasPrice = (p.display_price_cents || 0) > 0;
+            {offers?.map((p) => {
+              const featured = p.id === "pro";
+              const price = p.display_price_cents ?? 0;
               return (
                 <article
-                  className={`plan ${i === 1 ? "featured" : ""}`}
+                  className={`plan ${featured ? "featured" : ""}`}
                   key={p.id}
                 >
-                  {i === 1 && (
-                    <span className="plan-tag">MAIS ESCOLHIDO PARA FROTAS</span>
+                  {featured && (
+                    <span className="plan-tag">GESTÃO AVANÇADA</span>
                   )}
                   <span className="label">{p.name}</span>
                   <p>{p.summary}</p>
                   <div className="price">
-                    {hasPrice ? (
+                    {price > 0 ? (
                       <>
                         <span>R$</span>{" "}
-                        {((p.display_price_cents || 0) / 100).toLocaleString(
+                        {(price / 100).toLocaleString(
                           "pt-BR",
                           { minimumFractionDigits: 2 },
                         )}
@@ -426,13 +473,9 @@ export default function Home() {
                   </div>
                   <Link
                     href="/cadastro"
-                    className={`button ${i === 1 ? "" : "outline"}`}
+                    className={`button ${featured ? "" : "outline"}`}
                   >
-                    {p.id === "starter"
-                      ? `Testar ${trialDays} dias grátis`
-                      : hasPrice
-                        ? `Começar com ${p.name}`
-                        : `Solicitar ${p.name}`}{" "}
+                    Iniciar avaliação{" "}
                     <ArrowUpRight size={16} />
                   </Link>
                   <p className="plan-quota">
@@ -460,10 +503,16 @@ export default function Home() {
             </span>
           </div>
           <p className="pricing-note caption">
-            O cadastro inicia uma avaliação de {trialDays} dias com os recursos{" "}
-            {offers.find((p) => p.id === "starter")?.name || "Starter"}.
-            Consulte a administração para contratar os demais planos.
+            O cadastro inicia uma avaliação com os recursos do plano{" "}
+            {offers?.find((p) => p.id === "starter")?.name || "Starter"}.
+            Consulte as opções em Plano e cobrança depois de entrar ou fale com a equipe para contratar.
           </p>
+          <a
+            className="button outline"
+            href={`mailto:getuliomoreira.engsoftware@gmail.com?subject=${encodeURIComponent("Contratação do GeevheitTire")}`}
+          >
+            Contratar por e-mail <ArrowUpRight size={16} />
+          </a>
         </section>
         <section className="section faq container">
           <div className="faq-intro">
@@ -484,7 +533,7 @@ export default function Home() {
             {[
               [
                 "Preciso cadastrar cartão para começar?",
-                `Não. O cadastro inicia um período de avaliação gratuita de ${trialDays} dias, sem exigir cartão de crédito.`,
+                "Não. Você pode iniciar a avaliação gratuita sem cadastrar cartão de crédito.",
               ],
               [
                 "Minha equipe usa a mesma conta da empresa?",
@@ -524,7 +573,7 @@ export default function Home() {
           </div>
           <div className="cta-actions">
             <Link href="/cadastro" className="button">
-              Começar teste de {trialDays} dias <ArrowUpRight size={21} />
+              {trialLabel} <ArrowUpRight size={21} />
             </Link>
             <Link href="/login" className="cta-secondary-link">
               Já tenho conta <ChevronRight size={16} />
@@ -542,7 +591,7 @@ export default function Home() {
               transportadoras.
             </p>
             <span className="footer-company">
-              Geevheith Software Solution · São Paulo, SP
+              Geevheit Software Solutions · São Paulo, SP
             </span>
           </div>
           <div className="footer-links-group">
@@ -565,7 +614,7 @@ export default function Home() {
         </div>
         <div className="footer-bottom">
           <span>
-            © 2026 Geevheith Software Solution · São Paulo, SP
+            © 2026 Geevheit Software Solutions · São Paulo, SP
           </span>
           <span>GeevheitTire · Cada pneu conta.</span>
         </div>

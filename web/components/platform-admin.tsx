@@ -24,6 +24,7 @@ import { Plan, money, date } from "./billing-panel";
 import PlatformClients from "./platform-clients";
 import PlatformTickets from "./platform-tickets";
 import PlatformFinance from "./platform-finance";
+import { AdminMaintenance } from "./platform-maintenance";
 import { AdminPlans, AdminProfile } from "./platform-settings";
 export type AdminPlan = Plan & { version: number };
 export type AdminIdentity = {
@@ -39,6 +40,7 @@ type Audit = {
   created_at: string;
 };
 type Snapshot = {
+  maintenance: boolean;
   system: {
     database: string;
     pool_max: number;
@@ -68,6 +70,7 @@ const tabs = [
   { id: "overview", name: "Visão geral", icon: LayoutDashboard },
   { id: "clients", name: "Clientes", icon: Users },
   { id: "plans", name: "Planos e preços", icon: CreditCard },
+  { id: "maintenance", name: "Manutenção", icon: Settings },
   { id: "finance", name: "Financeiro", icon: Wallet },
   { id: "tickets", name: "Chamados e bugs", icon: Bell },
   { id: "audit", name: "Auditoria", icon: FileText },
@@ -80,6 +83,7 @@ const descriptions: Record<string, string> = {
     "Gerencie empresas, responsáveis, planos, limites e períodos de acesso.",
   plans:
     "Defina preços e limites e publique as condições que seus clientes consultam.",
+  maintenance: "Pause ou libere o acesso dos clientes à plataforma.",
   finance:
     "Controle mensalidades, recebimentos e vencimentos com histórico por empresa.",
   tickets: "Acompanhe o atendimento e mantenha seus clientes informados.",
@@ -88,6 +92,8 @@ const descriptions: Record<string, string> = {
 };
 const actionNames: Record<string, string> = {
   configure_plan: "Plano atualizado",
+  set_plan_offer: "Visibilidade do plano alterada",
+  set_maintenance: "Modo manutenção alterado",
   set_trial_days: "Tempo de teste gratuito alterado",
   sync_plan_limits: "Limites sincronizados com clientes",
   grant_access: "Vigência concedida",
@@ -497,6 +503,9 @@ export default function PlatformAdmin() {
               {tab === "tickets" && <PlatformTickets />}
               {tab === "plans" && (
                 <AdminPlans plans={data.plans} onChange={load} />
+              )}
+              {tab === "maintenance" && (
+                <AdminMaintenance enabled={data.maintenance} onChange={load} />
               )}
               {tab === "profile" && (
                 <AdminProfile

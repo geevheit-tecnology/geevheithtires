@@ -84,6 +84,7 @@ func TestPlatformSupportAndAccountClosure(t *testing.T) {
 	r.Get("/platform/clients", a.platformClients)
 	r.Get("/platform/clients/{id}", a.platformClientDetail)
 	r.Post("/platform/clients/{id}/access", a.platformClientAccess)
+	r.Post("/platform/clients/{id}/close", a.platformCloseClient)
 	r.Get("/platform/tickets", a.platformTickets)
 	r.Get("/platform/tickets/{id}", a.platformTicketDetail)
 	r.Patch("/platform/tickets/{id}", a.platformUpdateTicket)
@@ -148,6 +149,22 @@ func TestPlatformSupportAndAccountClosure(t *testing.T) {
 	request(1, "GET", "/account", nil, 401)
 	request(1, "GET", "/account/export", nil, 401)
 	request(2, "GET", "/account", nil, 200)
+	archivePath := "/platform/clients/" + companies[2] + "/close"
+	archiveInput := map[string]any{"confirmation": "qa-" + companies[2], "reason": "Arquivamento administrativo de teste"}
+	request(0, "POST", archivePath, archiveInput, 422)
+	if _, e = owner.Exec(ctx, "update subscriptions set suspended=true where company_id=$1", companies[2]); e != nil {
+		t.Fatal(e)
+	}
+	request(0, "POST", archivePath, archiveInput, 200)
+	if rows := request(0, "GET", "/platform/clients?search=qa-"+companies[2], nil, 200)["data"].([]any); len(rows) != 0 {
+		t.Fatal("archived client remains in the main list", rows)
+	}
+	if rows := request(0, "GET", "/platform/clients?status=closed&search=qa-"+companies[2], nil, 200)["data"].([]any); len(rows) != 1 {
+		t.Fatal("archived client missing from the closed filter", rows)
+	}
+	request(0, "GET", "/platform/clients/"+companies[2], nil, 200)
+	request(2, "GET", "/account", nil, 401)
+
 	var archived bool
 	if e = owner.QueryRow(ctx, "select deleted_at is not null from companies where id=$1", companies[1]).Scan(&archived); e != nil || !archived {
 		t.Fatal("company not archived", e)

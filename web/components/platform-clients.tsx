@@ -16,13 +16,13 @@ type Invoice = {
 };
 type Detail = {
   company: { id: string; name: string; cnpj: string; deleted_at: string | null };
-  subscription: { plan_id: string | null; paid_until: string | null; updated_at: string };
+  subscription: { plan_id: string | null; paid_until: string | null; updated_at: string; suspended: boolean };
   users: { id: string; name: string; email: string; role: string; deleted_at: string | null }[];
   invoices: Invoice[];
 };
 
 const states: Record<string, string> = {
-  active: "Ativa", trial: "Em avaliação", suspended: "Suspensa", expired: "Vencida", closed: "Encerrada",
+  active: "Ativa", trial: "Em avaliação", suspended: "Desativada", expired: "Vencida", closed: "Arquivada",
 };
 const invoiceStates: Record<string, string> = {
   creating: "Em geração", pending: "Pendente", paid: "Pago", overdue: "Vencido", cancelled: "Cancelado", refunded: "Estornado",
@@ -147,7 +147,7 @@ export default function PlatformClients({ plans, onChange, pendingOnly }: {
     void run(async () => {
       await api(`platform/clients/${detail.company.id}/close`, form);
       setDetail(null);
-      setNotice("Cliente encerrado. Histórico arquivado.");
+      setNotice("Cliente arquivado. Consulte o histórico no filtro Arquivadas.");
       await load();
       await onChange();
     });
@@ -186,7 +186,7 @@ export default function PlatformClients({ plans, onChange, pendingOnly }: {
       <form className="report-filters" onSubmit={filter}>
         <label>Buscar clientes<input name="search" maxLength={150} placeholder="Empresa, CNPJ ou e-mail" /></label>
         <label>Situação<select name="status" defaultValue={pendingOnly ? "pending_pix" : ""}>
-          <option value="">Todas as empresas em operação</option>
+          <option value="">Todas exceto arquivadas</option>
           <option value="pending_pix">Pix aguardando conferência</option>
           {Object.entries(states).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
@@ -205,7 +205,7 @@ export default function PlatformClients({ plans, onChange, pendingOnly }: {
             <td>{date(client.paid_until || client.trial_ends_at)}</td>
             <td><div className="commercial-actions">
               <button className="table-link" disabled={busy} onClick={() => open(client.id)}>
-                {client.pending_pix ? "Conferir pagamento" : client.status === "closed" ? "Ver ficha" : "Editar / excluir"}
+                {client.pending_pix ? "Conferir pagamento" : client.status === "suspended" ? "Ver ficha / arquivar" : "Ver ficha"}
               </button>
               {client.status !== "closed" && <>
                 <button className="table-link" disabled={busy} onClick={() => change(client.id, client.status === "suspended" ? "restore" : "suspend")}>
@@ -268,18 +268,20 @@ export default function PlatformClients({ plans, onChange, pendingOnly }: {
               <button className="button">Salvar acesso ao plano</button>
             </fieldset>
           </form>
+          {detail.subscription.suspended && (
           <details>
-            <summary>Excluir cliente da operação</summary>
-            <p>Revoga o acesso dos usuários e arquiva o histórico. Regularize as faturas em aberto primeiro.</p>
+            <summary>Arquivar cliente desativado</summary>
+            <p>Retira o cliente da lista principal e preserva o histórico. Regularize as faturas em aberto primeiro.</p>
             <form onSubmit={closeCompany}>
               <fieldset disabled={busy} className="plain-fields">
                 <label>Confirme o CNPJ da empresa<input name="confirmation" required autoComplete="off" /></label>
                 <label>Justificativa do encerramento<textarea name="reason" minLength={5} maxLength={500} required /></label>
                 <label className="checkbox"><input type="checkbox" required />Confirmo o encerramento desta empresa.</label>
-                <button className="button danger">Encerrar este cliente</button>
+                <button className="button danger">Arquivar este cliente</button>
               </fieldset>
             </form>
           </details>
+          )}
         </>}
       </>}
     </dialog>

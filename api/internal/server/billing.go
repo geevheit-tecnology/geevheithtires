@@ -89,6 +89,12 @@ func (a *App) platformDashboard(w http.ResponseWriter, r *http.Request) {
 		problem(w, 503, "Não foi possível carregar a administração.")
 		return
 	}
+	maintenance, err := a.maintenanceEnabled(r.Context())
+	if err != nil {
+		problem(w, 503, "Não foi possível consultar a manutenção.")
+		return
+	}
+	snapshot["maintenance"] = maintenance
 	stats := a.db.Stat()
 	snapshot["system"] = map[string]any{"database": "connected", "pool_max": stats.MaxConns(), "pool_acquired": stats.AcquiredConns(), "pool_idle": stats.IdleConns(), "payments_enabled": asaasFromEnv() != nil}
 	write(w, 200, snapshot)
@@ -138,7 +144,7 @@ func (a *App) billingStatus(w http.ResponseWriter, r *http.Request) {
  'vehicle_limit',case when s.paid_until>now() then s.vehicle_limit else coalesce((select vehicle_limit from billing_plans where id='starter'),15) end,'user_limit',case when s.paid_until>now() then s.user_limit else coalesce((select user_limit from billing_plans where id='starter'),3) end,
  'trial_days',coalesce((select (to_jsonb(bp)->>'trial_days')::integer from billing_plans bp where bp.id='starter'),14),
  'vehicles',(select count(*) from vehicles where company_id=c.id and deleted_at is null),'users',(select count(*) from users where company_id=c.id and deleted_at is null),
- 'plans',coalesce((select jsonb_agg(to_jsonb(p) order by case p.id when 'starter' then 1 when 'pro' then 2 when 'enterprise' then 3 else 4 end) from billing_plans p),'[]'),
+ 'plans',coalesce((select jsonb_agg(to_jsonb(p) order by case p.id when 'starter' then 1 when 'pro' then 2 when 'enterprise' then 3 else 4 end) from billing_plans p where p.offered or p.id=s.plan_id),'[]'),
  'invoices',coalesce((select jsonb_agg(to_jsonb(x)) from (select b.id,plan_id,price_cents,status,checkout_url,due_date,paid_at,environment,source,reference,
  exists(select 1 from audit_log a where a.company_id=b.company_id and a.entity_id=b.id and a.entity='pix_payment_notified') as payment_notified
  from billing_invoices b where b.company_id=c.id order by b.created_at desc limit 24) x),'[]'))
@@ -316,7 +322,7 @@ func (a *App) checkout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var cents, vehicles, users int
-	if e = t.QueryRow(ctx, "select price_cents,vehicle_limit,user_limit from billing_plans where id=$1 and published", d.Plan).Scan(&cents, &vehicles, &users); e != nil {
+	if e = t.QueryRow(ctx, "select price_cents,vehicle_limit,user_limit from billing_plans where id=$1 and published and offered", d.Plan).Scan(&cents, &vehicles, &users); e != nil {
 		problem(w, 422, "Plano indisponível.")
 		return
 	}

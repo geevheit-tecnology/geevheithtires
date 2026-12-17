@@ -69,6 +69,8 @@ func TestTireLifecycleAndAutomation(t *testing.T) {
 	r.Post("/api/v1/vehicles", a.createVehicle)
 	r.Post("/api/v1/tires", a.createTire)
 	r.Get("/api/v1/tires/{id}/lifecycle", a.tireLifecycle)
+	r.Get("/api/v1/tires/{id}/history", a.history)
+	r.Delete("/api/v1/tires/{id}", a.archiveTire)
 	r.Get("/api/v1/tire-reports", a.tireReports)
 	r.Post("/api/v1/tires/{id}/movements", a.moveTire)
 	r.Post("/api/v1/tires/{id}/inspections", a.inspect)
@@ -119,7 +121,7 @@ func TestTireLifecycleAndAutomation(t *testing.T) {
 	request("PATCH", "vehicles/"+v2+"/driver", 0, map[string]any{"driver_id": expiredDriver}, 422)
 	request("PATCH", "drivers/"+driver, 0, map[string]any{"name": "Motorista QA", "active": false}, 409)
 	create := func(code string, installed bool) string {
-		body := map[string]any{"code": code, "serial_number": "SERIAL-" + code, "dot_code": "1025", "expires_on": "2035-12-31", "road_use": "MISTO", "brand": "QA Brand", "size": "295/80 R22.5", "tread_mm": 8, "acquisition_cost": 1000}
+		body := map[string]any{"code": code, "serial_number": "SERIAL-" + code, "dot_code": "1025", "expires_on": "2035-12-31", "road_use": "MISTO", "brand": "QA Brand", "size": "295/80 R22.5", "tread_mm": 8, "acquisition_cost": 1000, "purchase_supplier": "Distribuidora QA"}
 		if installed {
 			body["vehicle_id"] = v1
 			body["position"] = "1EE"
@@ -131,7 +133,7 @@ func TestTireLifecycleAndAutomation(t *testing.T) {
 		t.Fatal("missing tire identity or vehicle driver")
 	}
 	registration := request("GET", "tires/"+second+"/lifecycle", 0, nil, 200)["movements"].([]any)[0].(map[string]any)
-	if registration["to_driver_name"] != "Motorista QA" || registration["life_number"] != float64(1) {
+	if registration["to_driver_name"] != "Motorista QA" || registration["life_number"] != float64(1) || registration["supplier"] != "Distribuidora QA" {
 		t.Fatal("missing immutable driver/life snapshot")
 	}
 	move := func(tid, action string, extra map[string]any, want int) map[string]any {
@@ -241,6 +243,29 @@ func TestTireLifecycleAndAutomation(t *testing.T) {
 	if entry["removal_report"].(map[string]any)["carcass"] != "PERDIDA" {
 		t.Fatal("report not preserved")
 	}
+	location, err := time.LoadLocation("America/Sao_Paulo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	occurredAt, err := time.Parse(time.RFC3339Nano, entry["created_at"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := occurredAt.In(location).Format("2006-01-02")
+	filtered := request("GET", "tire-reports?kind=DISCARD&code=qa-stock&plate=aaa-1b23&from="+day+"&to="+day+"&view=events", 0, nil, 200)
+	filteredEvents := filtered["events"].([]any)
+	if len(filteredEvents) != 1 || filteredEvents[0].(map[string]any)["plate"] != "AAA1B23" || filteredEvents[0].(map[string]any)["plate_inferred"] != true {
+		t.Fatal("filtered discard did not retain the last vehicle", filtered)
+	}
+	if len(filtered["brands"].([]any)) != 0 || len(filtered["ranking"].([]any)) != 0 {
+		t.Fatal("event export unnecessarily includes fleet analytics")
+	}
+	for _, query := range []string{"code=missing", "plate=CCC1D23", "from=2099-01-01"} {
+		if events := request("GET", "tire-reports?kind=DISCARD&"+query, 0, nil, 200)["events"].([]any); len(events) != 0 {
+			t.Fatal("unexpected event for "+query, events)
+		}
+	}
+
 	if len(request("GET", "tire-reports", 1, nil, 200)["events"].([]any)) != 0 {
 		t.Fatal("cross-tenant report leak")
 	}
@@ -255,6 +280,33 @@ func TestTireLifecycleAndAutomation(t *testing.T) {
 	if count("wear", true) != 0 || count("disposal", true) != 0 {
 		t.Fatal("discarded tire kept maintenance alerts")
 	}
+	dossier := request("GET", "tires/"+first+"/lifecycle", 0, nil, 200)
+	inspections := dossier["inspections"].([]any)
+	if len(inspections) < 3 || inspections[0].(map[string]any)["inspector_name"] != "Lifecycle QA" {
+		t.Fatal("inspections missing from the tire dossier", inspections)
+	}
+	if foreign := request("GET", "tires/"+first+"/history", 1, nil, 200)["data"].([]any); len(foreign) != 0 {
+		t.Fatal("cross-tenant inspection history leak")
+	}
+	var ranked map[string]any
+	for _, raw := range reports["ranking"].([]any) {
+		if row := raw.(map[string]any); row["id"] == first {
+			ranked = row
+		}
+	}
+	if ranked == nil || ranked["cost"] != float64(1300) || ranked["km"] != float64(11100) {
+		t.Fatal("individual ranking mismatched recorded cost or mileage", ranked)
+	}
+	request("DELETE", "tires/"+first, 0, map[string]any{"expected_version": snapshot(first)["version"]}, 200)
+	if snapshot(first)["deleted_at"] == nil {
+		t.Fatal("archived tire dossier lost its archived state")
+	}
+	request("GET", "tires/"+first+"/lifecycle", 1, nil, 404)
+	archivedReports := request("GET", "tire-reports?kind=DISCARD", 0, nil, 200)
+	if len(archivedReports["events"].([]any)) != 1 || len(archivedReports["ranking"].([]any)) != len(reports["ranking"].([]any)) {
+		t.Fatal("archiving removed a documented discard from its history or performance")
+	}
+
 	lossVehicle := vehicle("DDD1E23", 0)
 	lost := create("QA-LOST-CARCASS", false)
 	move(lost, "INSTALL", map[string]any{"vehicle_id": lossVehicle, "position": "1EE", "vehicle_km": 1000}, 201)

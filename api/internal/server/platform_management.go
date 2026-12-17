@@ -29,7 +29,7 @@ func managementError(w http.ResponseWriter, e error) {
 			problem(w, 403, "Operação não autorizada para esta conta.")
 			return
 		case "22023", "23514":
-			messages := map[string]string{"Usage exceeds plan limits": "O uso atual excede os limites do plano escolhido.", "Resolve open invoices before closing": "Regularize ou cancele as faturas em aberto antes de encerrar a empresa.", "Administrative account cannot be closed here": "Uma empresa com administradores da plataforma não pode ser encerrada por este fluxo.", "Confirm company CNPJ": "Digite o CNPJ da empresa para confirmar.", "Confirmation required": "A confirmação informada não corresponde ao cadastro."}
+			messages := map[string]string{"Usage exceeds plan limits": "O uso atual excede os limites do plano escolhido.", "Suspend company before closing": "Suspenda a empresa antes de arquivar.", "Resolve open invoices before closing": "Regularize ou cancele as faturas em aberto antes de encerrar a empresa.", "Administrative account cannot be closed here": "Uma empresa com administradores da plataforma não pode ser encerrada por este fluxo.", "Confirm company CNPJ": "Digite o CNPJ da empresa para confirmar.", "Confirmation required": "A confirmação informada não corresponde ao cadastro."}
 			message := messages[p.Message]
 			if message == "" {
 				message = "Confira os limites, a vigência e os dados informados."
@@ -101,6 +101,7 @@ func (a *App) platformConfigurePlan(w http.ResponseWriter, r *http.Request) {
 		Users       int    `json:"user_limit"`
 		TrialDays   *int   `json:"trial_days"`
 		Published   bool   `json:"published"`
+		Offered     *bool  `json:"offered"`
 		ApplyLimits bool   `json:"apply_limits"`
 		Reason      string `json:"reason"`
 	}
@@ -123,6 +124,16 @@ func (a *App) platformConfigurePlan(w http.ResponseWriter, r *http.Request) {
 	}
 	if d.Version < 1 || !validReason(d.Reason) || d.Price < 0 || d.Price > 100000000 || d.Vehicles < 1 || d.Vehicles > 100000 || d.Users < 1 || d.Users > 10000 || trialDays < 1 || trialDays > 365 {
 		problem(w, 422, "Informe limites válidos e dias de teste entre 1 e 365.")
+		return
+	}
+	if d.Offered != nil {
+		var result json.RawMessage
+		err := a.db.QueryRow(r.Context(), "select platform_save_plan_with_offer($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)", claims(r).Subject, plan, d.Version, d.Price, d.Vehicles, d.Users, d.Published, d.ApplyLimits, d.Reason, d.Name, trialDays, *d.Offered).Scan(&result)
+		if err != nil {
+			managementError(w, err)
+			return
+		}
+		write(w, 200, result)
 		return
 	}
 	var result json.RawMessage
@@ -196,7 +207,7 @@ func (a *App) platformCloseClient(w http.ResponseWriter, r *http.Request) {
 	write(w, 200, map[string]bool{"ok": true})
 }
 func (a *App) publicPlans(w http.ResponseWriter, r *http.Request) {
-	rows, e := a.db.Query(r.Context(), "select id,name,vehicle_limit,user_limit,price_cents,coalesce((to_jsonb(billing_plans)->>'trial_days')::integer,14),published from billing_plans")
+	rows, e := a.db.Query(r.Context(), "select id,name,vehicle_limit,user_limit,price_cents,coalesce((to_jsonb(billing_plans)->>'trial_days')::integer,14),published,offered from billing_plans")
 	if e != nil {
 		problem(w, 503, "Não foi possível consultar os planos.")
 		return
@@ -209,14 +220,15 @@ func (a *App) publicPlans(w http.ResponseWriter, r *http.Request) {
 		price     int
 		trialDays int
 		published bool
+		offered   bool
 	}
 	offers := map[string]planOffer{}
 	trialDays := 14
 	for rows.Next() {
 		var id, name string
 		var vehicles, users, price, tDays int
-		var published bool
-		if e = rows.Scan(&id, &name, &vehicles, &users, &price, &tDays, &published); e != nil {
+		var published, offered bool
+		if e = rows.Scan(&id, &name, &vehicles, &users, &price, &tDays, &published, &offered); e != nil {
 			problem(w, 503, "Não foi possível consultar os planos.")
 			return
 		}
@@ -226,7 +238,7 @@ func (a *App) publicPlans(w http.ResponseWriter, r *http.Request) {
 		if id == "starter" {
 			trialDays = tDays
 		}
-		offers[id] = planOffer{name: strings.TrimSpace(name), vehicles: vehicles, users: users, price: price, trialDays: tDays, published: published}
+		offers[id] = planOffer{name: strings.TrimSpace(name), vehicles: vehicles, users: users, price: price, trialDays: tDays, published: published, offered: offered}
 	}
 	if rows.Err() != nil {
 		problem(w, 503, "Não foi possível consultar os planos.")
@@ -234,6 +246,9 @@ func (a *App) publicPlans(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []map[string]any{}
 	for _, p := range commercial.Definition.Plans {
+		if offer, ok := offers[p.ID]; !ok || !offer.offered {
+			continue
+		}
 		raw, _ := json.Marshal(p)
 		var item map[string]any
 		_ = json.Unmarshal(raw, &item)

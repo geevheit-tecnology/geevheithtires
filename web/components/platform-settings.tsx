@@ -86,6 +86,7 @@ export function AdminPlans({
           user_limit: Number(f.get("user_limit")),
           trial_days: nextTrialDays,
           published: isPublished,
+          offered: f.get("offered") === "on",
           apply_limits: f.get("apply_limits") === "on",
           reason,
         },
@@ -94,7 +95,7 @@ export function AdminPlans({
       const savedName = out.name || nextName || p.name;
       const savedTrial = out.trial_days || nextTrialDays;
       setNotice(
-        `Plano ${savedName} atualizado com sucesso (${savedTrial} dias de teste gratuito em todo o sistema). ${isPublished ? "Condições publicadas na plataforma." : "Plano salvo (marque 'Publicar na plataforma' para exibir o valor mensal no site)."}${out.clients_updated ? ` Limites sincronizados em ${out.clients_updated} cliente(s).` : ""}`,
+        `Plano ${savedName} salvo (${savedTrial} dias de avaliação). ${f.get("offered") === "on" ? "Incluído no catálogo." : "Oculto para novas contratações."}${out.clients_updated ? ` Limites sincronizados em ${out.clients_updated} cliente(s).` : ""}`,
       );
       await onChange();
     } catch (e) {
@@ -182,13 +183,13 @@ export function AdminPlans({
                 </span>
                 <h2>{p.name}</h2>
                 <span
-                  className={`admin-status ${p.published ? "positive" : "neutral"}`}
+                  className={`admin-status ${p.offered === false ? "neutral" : "positive"}`}
                 >
-                  {p.published
-                    ? p.price_cents > 0
-                      ? "Publicado no site"
-                      : "Publicado (Sob consulta)"
-                    : "Em rascunho"}
+                  {p.offered === false
+                    ? "Fora do catálogo"
+                    : p.published && p.price_cents > 0
+                      ? "Preço publicado"
+                      : "Sob consulta"}
                 </span>
                 <p>{spec?.summary}</p>
               </div>
@@ -215,14 +216,6 @@ export function AdminPlans({
                         min="0"
                         max="1000000"
                         defaultValue={p.price_cents / 100}
-                        onInput={(ev) => {
-                          const val = Number((ev.currentTarget as HTMLInputElement).value);
-                          const form = ev.currentTarget.form;
-                          const pub = form?.elements.namedItem("published") as HTMLInputElement | null;
-                          if (pub && val > 0 && !p.published) {
-                            pub.checked = true;
-                          }
-                        }}
                         required
                       />
                     </label>
@@ -263,15 +256,22 @@ export function AdminPlans({
                     </label>
                   </div>
                   <label className="checkbox">
+                    <input type="checkbox" name="offered" defaultChecked={p.offered !== false} />
+                    <span>
+                      Oferecer para novas contratações
+                      <small>Ao desmarcar, o plano sai do catálogo. Assinaturas e cobranças existentes continuam válidas.</small>
+                    </span>
+                  </label>
+                  <label className="checkbox">
                     <input
                       type="checkbox"
                       name="published"
                       defaultChecked={p.published}
                     />
                     <span>
-                      Publicar plano e limites na plataforma
+                      Publicar preço e permitir pagamento pelo painel
                       <small>
-                        Exibe o plano no site e para os clientes (valores R$ 0 aparecem como Sob consulta).
+                        Com o plano no catálogo, preços positivos ficam disponíveis para contratação pelo painel.
                       </small>
                     </span>
                   </label>

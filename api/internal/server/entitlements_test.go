@@ -96,7 +96,7 @@ func TestPlanEntitlementsCannotBeElevatedByClient(t *testing.T) {
 			}
 		}
 		request("PATCH", "tire-policy", map[string]any{}, 403)
-		for _, q := range []string{"from=2026-01-01", "to=2026-12-31", "before=" + id()} {
+		for _, q := range []string{"from=2026-01-01", "to=2026-12-31", "code=QA", "plate=AAA1B23", "before=" + id()} {
 			request("GET", "tire-reports?"+q, nil, 403)
 		}
 		out = request("GET", "tire-reports?plan_id=pro&scope=brands", nil, 200)

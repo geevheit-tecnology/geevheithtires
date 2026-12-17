@@ -462,6 +462,22 @@ func (a *App) moveTire(w http.ResponseWriter, r *http.Request) {
 	}
 	write(w, 201, out)
 }
+func tireInspections(ctx context.Context, t pgx.Tx, company, tire, before string) ([]map[string]any, string, error) {
+	rows, err := rowsJSON(ctx, t, `select to_jsonb(i)||jsonb_build_object('inspector_name',u.name)
+		from inspections i left join users u on u.company_id=i.company_id and u.id=i.user_id
+		where i.company_id=$1 and i.tire_id=$2
+			and ($3='' or (i.inspected_at,i.id)<(select inspected_at,id from inspections
+				where company_id=$1 and tire_id=$2 and id=nullif($3,'')::uuid))
+		order by i.inspected_at desc,i.id desc limit 101`, company, tire, before)
+	if err != nil {
+		return nil, "", err
+	}
+	if len(rows) <= 100 {
+		return rows, "", nil
+	}
+	return rows[:100], rows[99]["id"].(string), nil
+}
+
 func (a *App) tireLifecycle(w http.ResponseWriter, r *http.Request) {
 	tid := chi.URLParam(r, "id")
 	if uuid.Validate(tid) != nil {
@@ -476,7 +492,7 @@ func (a *App) tireLifecycle(w http.ResponseWriter, r *http.Request) {
 	defer t.Rollback(r.Context())
 	ctx := r.Context()
 	var summary json.RawMessage
-	e = t.QueryRow(ctx, `select to_jsonb(t)||jsonb_build_object('plate',v.plate,'driver_name',(select d.name from drivers d where d.company_id=t.company_id and d.id=v.driver_id),'current_vehicle_km',v.current_km,'total_tracked_km',t.tracked_km+case when t.vehicle_id is not null and t.position not like 'STEP%' then greatest(0,v.current_km-t.mounted_at_km) else 0 end,'current_life_km',t.tracked_km+case when t.vehicle_id is not null and t.position not like 'STEP%' then greatest(0,v.current_km-t.mounted_at_km) else 0 end-coalesce((select max(m.tracked_km) from tire_movements m where m.company_id=t.company_id and m.tire_id=t.id and m.action='RECAP_RETURN'),0),'movement_cost_cents',coalesce((select sum(cost_cents) from tire_movements m where m.company_id=t.company_id and m.tire_id=t.id),0)) from tires t left join vehicles v on v.company_id=t.company_id and v.id=t.vehicle_id where t.company_id=$1 and t.id=$2 and t.deleted_at is null`, claims(r).Company, tid).Scan(&summary)
+	e = t.QueryRow(ctx, `select to_jsonb(t)||jsonb_build_object('plate',v.plate,'driver_name',(select d.name from drivers d where d.company_id=t.company_id and d.id=v.driver_id),'current_vehicle_km',v.current_km,'total_tracked_km',t.tracked_km+case when t.vehicle_id is not null and t.position not like 'STEP%' then greatest(0,v.current_km-t.mounted_at_km) else 0 end,'current_life_km',t.tracked_km+case when t.vehicle_id is not null and t.position not like 'STEP%' then greatest(0,v.current_km-t.mounted_at_km) else 0 end-coalesce((select max(m.tracked_km) from tire_movements m where m.company_id=t.company_id and m.tire_id=t.id and m.action='RECAP_RETURN'),0),'movement_cost_cents',coalesce((select sum(cost_cents) from tire_movements m where m.company_id=t.company_id and m.tire_id=t.id),0)) from tires t left join vehicles v on v.company_id=t.company_id and v.id=t.vehicle_id where t.company_id=$1 and t.id=$2`, claims(r).Company, tid).Scan(&summary)
 	if e != nil {
 		problem(w, 404, "Pneu não encontrado.")
 		return
@@ -496,7 +512,17 @@ func (a *App) tireLifecycle(w http.ResponseWriter, r *http.Request) {
 		movements = movements[:50]
 		next = movements[49]["id"].(string)
 	}
-	write(w, 200, map[string]any{"tire": summary, "movements": movements, "next_cursor": next})
+	out := map[string]any{"tire": summary, "movements": movements, "next_cursor": next}
+	if cursor == "" {
+		inspections, inspectionNext, err := tireInspections(ctx, t, claims(r).Company, tid, "")
+		if err != nil {
+			problem(w, 500, "Não foi possível carregar as inspeções do pneu.")
+			return
+		}
+		out["inspections"] = inspections
+		out["inspection_next_cursor"] = inspectionNext
+	}
+	write(w, 200, out)
 }
 func (a *App) updateOdometer(w http.ResponseWriter, r *http.Request) {
 	if !canMove(claims(r)) {

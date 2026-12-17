@@ -14,6 +14,7 @@ export type Plan = {
   user_limit: number;
   trial_days?: number;
   published: boolean;
+  offered?: boolean;
 };
 
 type PixCharge = {
@@ -217,7 +218,7 @@ Pix Copia e Cola: ${charge.pix_payload}`;
     try {
       await api("billing/pix/notify", { invoice_id: pix.invoice_id, note });
       setNotice(
-        `Administração notificada sobre o pagamento ${pix.reference}. Assim que o recebimento for conferido no PicPay, seu acesso será liberado automaticamente.`,
+        `Administração notificada sobre o pagamento ${pix.reference}. A administração vai conferir o recebimento e registrar a baixa. Acompanhe o status em Plano e cobrança.`,
       );
       setReported(pix.invoice_id);
       form.reset();
@@ -373,7 +374,8 @@ Pix Copia e Cola: ${charge.pix_payload}`;
             {planCatalog.map((p) => {
               const offer = data.plans.find((o) => o.id === p.id);
               const displayName = offer?.name || p.name;
-              const hasPrice = !!offer && offer.published && offer.price_cents > 0;
+              if (!offer) return null;
+              const hasPrice = offer.offered !== false && offer.published && offer.price_cents > 0;
               const isCurrentPix = pix?.plan_id === p.id;
               return (
                 <article
@@ -386,7 +388,7 @@ Pix Copia e Cola: ${charge.pix_payload}`;
                   <h3>{displayName}</h3>
                   <p>{p.summary}</p>
                   <h2>
-                    {hasPrice ? money(offer.price_cents) : provisionalPrice}
+                    {hasPrice ? money(offer.price_cents) : offer.offered === false ? "Fora do catálogo" : provisionalPrice}
                     <small> / mês</small>
                   </h2>
                   <p>

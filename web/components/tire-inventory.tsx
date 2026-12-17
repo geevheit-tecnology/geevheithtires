@@ -23,6 +23,8 @@ type Asset = Tire & {
   current_vehicle_km: number | null;
   driver_name?: string|null;
   initial_retread_count?: number;
+  created_at: string;
+  deleted_at?: string | null;
 };
 type Movement = {
   removal_report?: RemovalReport;
@@ -50,7 +52,22 @@ type Movement = {
   from_driver_name?: string|null;
   to_driver_name?: string|null;
 };
-type Details = { tire: Asset; movements: Movement[]; next_cursor: string };
+type Inspection = {
+  id: string;
+  inspected_at: string;
+  inspector_name: string | null;
+  tread_mm: number;
+  pressure_psi: number;
+  structural_damage: boolean;
+  recommendation: string;
+};
+type Details = {
+  tire: Asset;
+  movements: Movement[];
+  next_cursor: string;
+  inspections?: Inspection[];
+  inspection_next_cursor?: string;
+};
 type Policy = {
   warning_mm: number;
   critical_mm: number;
@@ -281,6 +298,7 @@ export default function TireInventory({
     };
   }, [destination]);
   const asset = details?.tire,
+    archived = Boolean(asset?.deleted_at),
     occupied = map?.tires.find(
       (t) => t.position === position && t.id !== asset?.id,
     );
@@ -374,18 +392,32 @@ export default function TireInventory({
       setBusy(false);
     }
   }
-  async function more() {
-    if (!details?.next_cursor) return;
+  const paging = useRef(false);
+  const [loadingPage, setLoadingPage] = useState(false);
+
+  async function more(kind: "movements" | "inspections") {
+    if (!details || paging.current) return;
+    const cursor = kind === "movements" ? details.next_cursor : details.inspection_next_cursor;
+    if (!cursor) return;
+    const id = details.tire.id;
+    const request = detailRequest.current;
+    paging.current = true;
+    setLoadingPage(true);
+    setError("");
     try {
-      const next = await api(
-        `tires/${details.tire.id}/lifecycle?before=${details.next_cursor}`,
-      );
-      setDetails({
-        ...next,
-        movements: [...details.movements, ...next.movements],
+      const next = await api(`tires/${id}/${kind === "movements" ? "lifecycle" : "history"}?before=${cursor}`);
+      if (request !== detailRequest.current) return;
+      setDetails((current) => {
+        if (!current || current.tire.id !== id) return current;
+        return kind === "movements"
+          ? { ...current, movements: [...current.movements, ...next.movements], next_cursor: next.next_cursor }
+          : { ...current, inspections: [...(current.inspections ?? []), ...next.data], inspection_next_cursor: next.next_cursor };
       });
     } catch (e) {
-      setError((e as Error).message);
+      if (request === detailRequest.current) setError((e as Error).message);
+    } finally {
+      paging.current = false;
+      setLoadingPage(false);
     }
   }
   return (
@@ -511,7 +543,7 @@ export default function TireInventory({
                         <span className="tire-mini-badge">360°</span>
                       )}
                       <div>
-                        <button className="table-link" onClick={() => { setDetails(null); setAction(""); void open(t.id); }}>{t.code}</button>
+                        <button className="table-link" aria-label={`Abrir ficha do pneu ${t.code}`} disabled={busy || loading} onClick={() => { setDetails(null); setAction(""); void open(t.id); }}>{t.code}</button>
                         <small>Série: {t.serial_number||"Não informada"}</small>
                       </div>
                     </div>
@@ -541,7 +573,7 @@ export default function TireInventory({
                         void open(t.id);
                       }}
                     >
-                      360° e histórico →
+                      Abrir ficha →
                     </button>
                   </td>
                 </tr>
@@ -556,7 +588,7 @@ export default function TireInventory({
       </section>
       </div>
       <dialog ref={dialogRef} className="tire-dossier-dialog" aria-label="Dados e histórico do pneu" onCancel={e => { e.preventDefault(); close(); }}>
-      <div className="dossier-toolbar"><strong>Visão 360° · Dossiê do pneu</strong><button type="button" className="table-link" disabled={busy} onClick={close} autoFocus>Fechar</button></div>
+      <div className="dossier-toolbar"><strong>Ficha e histórico do pneu</strong><button type="button" className="table-link" disabled={busy} onClick={close} autoFocus>Fechar</button></div>
       {loading && <TireLoader compact label="Carregando visão 360° e histórico…" />}
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="success" role="status">{notice}</p>}
@@ -587,7 +619,7 @@ export default function TireInventory({
             retreadCount={asset.retread_count}
             status={asset.status}
             photoData={asset.photo_data || asset.photo_thumb}
-            canEdit={move && access.can_write}
+            canEdit={!archived && move && access.can_write}
             savingPhoto={busy}
             onSavePhoto={async (photoData, photoThumb) => {
               if (mutationLock.current) throw new Error("Aguarde a ação em andamento.");
@@ -615,6 +647,7 @@ export default function TireInventory({
               ? `${asset.plate} / ${asset.position}`
               : asset.stock_location}
           </p>
+          {archived && <p className="info">Pneu arquivado. Histórico disponível para consulta.</p>}
           <p><strong>{asset.retread_count+1}ª vida</strong> · {asset.retread_count===0?"Banda original":`${asset.retread_count} recapagem(ns)`} · {roadNames[asset.road_use||""]||"Via não informada"}</p>
           <ol className="lifecycle-stages" aria-label="Etapas do ciclo do pneu">{Object.entries(stateNames).map(([state,name])=><li key={state} aria-current={asset.state===state?"step":undefined}>{name}</li>)}</ol>
           <div className="lifecycle-facts"><p><strong>{number(asset.current_life_km)} km</strong><br/>Vida atual ({asset.retread_count+1}ª vida)</p>
@@ -627,7 +660,7 @@ export default function TireInventory({
             <p><strong>Motorista do veículo</strong><br/>{asset.driver_name||"Não vinculado"}</p>
           </div>
           {access.status === "expired" && <div className="error" role="alert">Seu plano venceu. <button type="button" className="table-link" onClick={() => { close(); viewPlans(); }}>Escolher plano e pagar</button></div>}
-          {manage && access.can_write && <button type="button" className="button danger" disabled={busy || loading} onClick={() => {
+          {!archived && manage && access.can_write && <button type="button" className="button danger" disabled={busy || loading} onClick={() => {
             if (asset.vehicle_id) {
               setNotice("");
               setError("Retire o pneu do veículo antes de excluir.");
@@ -636,8 +669,8 @@ export default function TireInventory({
             }
             void archive();
           }}>Excluir pneu</button>}
-          {manage&&<TireIdentityEditor tire={asset} onSaved={async()=>{await onChange();await open(asset.id)}}/>}
-          {move && access.can_write && (
+          {!archived&&manage&&<TireIdentityEditor tire={asset} onSaved={async()=>{await onChange();await open(asset.id)}}/>}
+          {!archived && move && access.can_write && (
             <details className="surface lifecycle-policy">
               <summary>Pressão nominal, fornecedor e observações</summary>
               <form
@@ -706,6 +739,9 @@ export default function TireInventory({
               </form>
             </details>
           )}
+          <h3>Entrada e desempenho</h3>
+          <p>Cadastro em {new Date(asset.created_at).toLocaleDateString("pt-BR")} · Fornecedor de compra: {asset.purchase_supplier || "Não informado"}</p>
+          {asset.notes && <p>{asset.notes}</p>}
           <div className="lifecycle-facts">
             <p>
               <strong>{number(asset.total_tracked_km)} km</strong>
@@ -733,13 +769,21 @@ export default function TireInventory({
               Sulco registrado
             </p>
           </div>
+          <p>
+            <strong>Custo por km rastreado</strong>{" "}
+            {asset.total_tracked_km > 0 && Number(asset.acquisition_cost) > 0
+              ? ((Number(asset.acquisition_cost) + asset.movement_cost_cents / 100) / asset.total_tracked_km)
+                  .toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 4 })
+              : "Pendente de custo de aquisição e km rastreados"}
+            {asset.state !== "DESCARTADO" && " · Parcial"}
+          </p>
           <p className="caption">
             A quilometragem usa os odômetros informados a partir do início do
-            rastreamento. Não estimamos percursos anteriores.
+            rastreamento. O custo por km muda à medida que são registrados novos serviços e percursos.
           </p>
           {!access.features.advanced_lifecycle&&<UpgradeNotice feature="advanced_lifecycle"/>}
           <div className="lifecycle-actions">
-            {role !== "driver" &&
+            {!archived && role !== "driver" &&
               asset.state !== "DESCARTADO" &&
               asset.state !== "EM_RECAPAGEM" && (
                 <button
@@ -753,7 +797,7 @@ export default function TireInventory({
                   Registrar inspeção
                 </button>
               )}
-            {move && asset.state !== "DESCARTADO" && (
+            {!archived && move && asset.state !== "DESCARTADO" && (
               <label>
                 Movimentar
                 <select
@@ -1008,8 +1052,32 @@ export default function TireInventory({
             ))}
           </ol>
           {details.next_cursor && (
-            <button className="table-link" onClick={more}>
+            <button className="table-link" disabled={loadingPage} onClick={() => void more("movements")}>
               Carregar movimentações anteriores
+            </button>
+          )}
+          <h3>Histórico de inspeções</h3>
+          {!details.inspections?.length && <p>Nenhuma inspeção registrada para este pneu.</p>}
+          {!!details.inspections?.length && (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Data e responsável</th><th>Sulco</th><th>Pressão</th><th>Avaliação</th></tr></thead>
+                <tbody>
+                  {details.inspections.map((inspection) => (
+                    <tr key={inspection.id}>
+                      <td>{new Date(inspection.inspected_at).toLocaleString("pt-BR")}<small>{inspection.inspector_name || "Responsável indisponível"}</small></td>
+                      <td>{inspection.tread_mm} mm</td>
+                      <td>{inspection.pressure_psi} PSI</td>
+                      <td>{inspection.recommendation}{inspection.structural_damage && <small>Dano estrutural registrado</small>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {details.inspection_next_cursor && (
+            <button className="table-link" disabled={loadingPage} onClick={() => void more("inspections")}>
+              Carregar inspeções anteriores
             </button>
           )}
         </section>

@@ -765,7 +765,7 @@ func (a *App) createTire(w http.ResponseWriter, r *http.Request) {
 	}
 	snapshot, err := loadTire(ctx, t, c.Company, eid)
 	if err == nil {
-		err = event(ctx, t, c, tireSnapshot{}, snapshot, "", "REGISTER", "Cadastro inicial do pneu.", "", 0, nil, snapshot.Mounted)
+		err = event(ctx, t, c, tireSnapshot{}, snapshot, "", "REGISTER", "Cadastro inicial do pneu.", supplier, 0, nil, snapshot.Mounted)
 	}
 	if err == nil {
 		err = a.refreshMaintenance(ctx, t, c.Company)
@@ -841,13 +841,19 @@ func (a *App) history(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer t.Rollback(ctx)
-	out, e := rowsJSON(ctx, t, "select to_jsonb(i) from inspections i where tire_id=$1 and company_id=$2 order by inspected_at desc limit 100", tid, claims(r).Company)
+	cursor := r.URL.Query().Get("before")
+	if cursor != "" && uuid.Validate(cursor) != nil {
+		problem(w, 422, "Cursor inválido.")
+		return
+	}
+	out, next, e := tireInspections(ctx, t, claims(r).Company, tid, cursor)
 	if e != nil {
 		problem(w, 500, "Falha ao carregar histórico.")
 		return
 	}
-	write(w, 200, map[string]any{"data": out})
+	write(w, 200, map[string]any{"data": out, "next_cursor": next})
 }
+
 func (a *App) readAlert(w http.ResponseWriter, r *http.Request) {
 	aid := chi.URLParam(r, "id")
 	if uuid.Validate(aid) != nil {
@@ -872,6 +878,7 @@ func (a *App) readAlert(w http.ResponseWriter, r *http.Request) {
 	}
 	write(w, 200, map[string]bool{"ok": true})
 }
+
 var (
 	serverlessOnce    sync.Once
 	serverlessApp     *App
@@ -1030,20 +1037,40 @@ func NewRouter(a *App) http.Handler {
 	r.Post("/api/v1/internal/maintenance", a.scheduledMaintenance)
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Get("/plans", a.publicPlans)
+		r.Get("/platform-status", a.platformStatus)
 		r.Group(func(r chi.Router) {
 			r.Use(a.rate, passwordWorkLimit)
-			r.Post("/auth/register", a.register)
+			r.With(a.requirePlatformAvailable).Post("/auth/register", a.register)
 			r.Post("/auth/login", a.login)
 			r.Post("/auth/neon", a.neonSession)
 			r.Post("/auth/refresh", a.refresh)
 			r.Post("/auth/logout", a.logout)
 			r.Post("/auth/recover", a.recover)
-			r.Post("/auth/accept", a.accept)
+			r.With(a.requirePlatformAvailable).Post("/auth/accept", a.accept)
 			r.Get("/registration/cnpj/{cnpj}", a.lookupCNPJ)
 			r.Get("/registration/cep/{cep}", a.lookupCEP)
 		})
 		r.Group(func(r chi.Router) {
 			r.Use(a.auth)
+			r.Get("/platform/me", a.platformMe)
+			r.Get("/platform", a.platformDashboard)
+			r.Post("/platform/change", a.platformChange)
+			r.Get("/platform/clients", a.platformClients)
+			r.Get("/platform/clients/{id}", a.platformClientDetail)
+			r.Post("/platform/clients/{id}/access", a.platformClientAccess)
+			r.Post("/platform/clients/{id}/close", a.platformCloseClient)
+			r.Put("/platform/plans/{id}", a.platformConfigurePlan)
+			r.Get("/platform/finance", a.platformFinance)
+			r.Post("/platform/finance", a.platformCreateReceivable)
+			r.Patch("/platform/finance/{id}", a.platformSettleReceivable)
+			r.With(a.rate, passwordWorkLimit).Patch("/platform/profile", a.platformProfile)
+			r.Get("/platform/tickets", a.platformTickets)
+			r.Get("/platform/tickets/{id}", a.platformTicketDetail)
+			r.Patch("/platform/tickets/{id}", a.platformUpdateTicket)
+			r.Put("/platform/maintenance", a.setPlatformMaintenance)
+		})
+		r.Group(func(r chi.Router) {
+			r.Use(a.auth, a.requirePlatformAvailable)
 			r.Use(a.billingGuard)
 			r.Use(a.entitlementContext)
 			r.Get("/me", func(w http.ResponseWriter, r *http.Request) {
@@ -1067,21 +1094,6 @@ func NewRouter(a *App) http.Handler {
 			r.Post("/billing/checkout", a.checkout)
 			r.Post("/billing/pix", a.createPixCharge)
 			r.Post("/billing/pix/notify", a.notifyPixPaid)
-			r.Get("/platform/me", a.platformMe)
-			r.Get("/platform", a.platformDashboard)
-			r.Post("/platform/change", a.platformChange)
-			r.Get("/platform/clients", a.platformClients)
-			r.Get("/platform/clients/{id}", a.platformClientDetail)
-			r.Post("/platform/clients/{id}/access", a.platformClientAccess)
-			r.Post("/platform/clients/{id}/close", a.platformCloseClient)
-			r.Put("/platform/plans/{id}", a.platformConfigurePlan)
-			r.Get("/platform/finance", a.platformFinance)
-			r.Post("/platform/finance", a.platformCreateReceivable)
-			r.Patch("/platform/finance/{id}", a.platformSettleReceivable)
-			r.With(a.rate, passwordWorkLimit).Patch("/platform/profile", a.platformProfile)
-			r.Get("/platform/tickets", a.platformTickets)
-			r.Get("/platform/tickets/{id}", a.platformTicketDetail)
-			r.Patch("/platform/tickets/{id}", a.platformUpdateTicket)
 			r.Get("/support/tickets", a.supportTickets)
 			r.Get("/support/tickets/{id}", a.supportTicketDetail)
 			r.With(a.rate).Post("/support/tickets", a.createSupportTicket)

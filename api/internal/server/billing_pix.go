@@ -150,7 +150,7 @@ func (a *App) createPixCharge(w http.ResponseWriter, r *http.Request) {
 
 	var planName string
 	var cents, vehicles, users int
-	if e = t.QueryRow(ctx, "select name,price_cents,vehicle_limit,user_limit from billing_plans where id=$1 and published", d.Plan).Scan(&planName, &cents, &vehicles, &users); e != nil {
+	if e = t.QueryRow(ctx, "select name,price_cents,vehicle_limit,user_limit from billing_plans where id=$1 and published and offered", d.Plan).Scan(&planName, &cents, &vehicles, &users); e != nil {
 		problem(w, 422, "Plano indisponível ou não publicado.")
 		return
 	}

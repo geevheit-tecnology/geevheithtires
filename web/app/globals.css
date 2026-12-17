@@ -2182,6 +2182,10 @@ td small {
 @media print {
  body:has(#tire-report-print) > :not(#tire-report-print) { display: none !important; }
  body:has(#tire-report-print) #tire-report-print { display: block; color: #273733; font-size: 16px; line-height: 1.6; }
+ #tire-report-print table { width: 100%; border-collapse: collapse; font-size: 10pt; }
+ #tire-report-print th, #tire-report-print td { text-align: left; vertical-align: top; padding: 5px; border-bottom: 1px solid #c3cec9; }
+ #tire-report-print thead { display: table-header-group; }
+ #tire-report-print tr { break-inside: avoid; }
  #tire-report-print .removal-report { margin: 0; padding: 16px; border: 0; background: white; }
 }
 

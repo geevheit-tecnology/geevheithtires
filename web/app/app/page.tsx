@@ -1,4 +1,5 @@
+import { MaintenanceGate } from "../../components/platform-maintenance";
 import Panel from "../../components/panel";
 export default function Page() {
-  return <Panel />;
+  return <MaintenanceGate><Panel /></MaintenanceGate>;
 }

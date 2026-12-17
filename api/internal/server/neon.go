@@ -157,6 +157,11 @@ func (a *App) neonSession(w http.ResponseWriter, r *http.Request) {
 	var u identity
 	e = t.QueryRow(ctx, "select id,company_id,name,email,role from auth_find_neon_user($1)", subject).Scan(&u.ID, &u.Company, &u.Name, &u.Email, &u.Role)
 	if errors.Is(e, pgx.ErrNoRows) {
+		var maintenance bool
+		availabilityErr := t.QueryRow(ctx, "select maintenance from platform_availability where singleton").Scan(&maintenance)
+		if !platformAvailable(w, maintenance, availabilityErr) {
+			return
+		}
 		d.CNPJ = regexp.MustCompile(`[./\s-]`).ReplaceAllString(strings.ToUpper(d.CNPJ), "")
 		if len(strings.TrimSpace(d.Company)) < 2 || !validCNPJ(d.CNPJ) {
 			problem(w, 422, "Complete o cadastro da empresa para vincular sua conta Neon.")
